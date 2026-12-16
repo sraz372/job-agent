@@ -1,0 +1,4 @@
+# ReAct Agent 依赖（版本必须锁死，jiter 0.19 会被 Windows 智能应用控制拦截）
+openai==1.99.1
+jiter==0.11.0
+requests>=2.31.0
