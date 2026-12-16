@@ -1,0 +1,35 @@
+# ---- 密钥与本地配置（最重要）----
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets.*
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# ---- 运行产物 ----
+*.db
+*.sqlite3
+*.log
+usage.json
+.cache/
+
+# ---- IDE / 系统 ----
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ---- 临时 ----
+*.zip
+待改清单.md
