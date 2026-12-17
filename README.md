@@ -148,6 +148,14 @@ Agent：自贡 5K 以上的岗位有……
 | `RAG_RETRIEVE_URL` | `http://127.0.0.1:8000/retrieve` | 检索接口 |
 | `AGENT_MAX_STEPS` | `6` | ReAct 最大轮次 |
 
+## 运行演示
+
+<img src="assets/job-agent-demo.png" alt="job-agent 真实运行：三轮追问" width="820">
+
+> 真实运行：自贡岗位查询 → 5K 以上筛选 → 换城市追问任职要求（自动切工具），全过程可复现
+>
+> 演示时使用完整本地环境（网关 + RAG 服务 + 数据集），仓库内的精简版可直接跑
+
 ## 关键技术点
 
 **1. 网关的 model 字段是供应商名**
