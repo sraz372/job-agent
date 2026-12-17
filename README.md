@@ -262,12 +262,43 @@ Agent：重庆AI应用开发岗位有 47 家以上公司提供……（列出清
 job-agent\
 ├── react_agent.py        # ReAct 单智能体（工具定义 + 循环 + 交互式 CLI）
 ├── langgraph_agent.py    # LangGraph 多智能体（Supervisor + 3 worker + State）
+├── collect_playwright.py # Playwright 采集器（离线 fixture / 真实登录态两用）
 ├── tests\test_langgraph_flow.py  # 干跑模式下的图结构 / 路由 / 去重单测
+├── tests\test_collect_playwright.py + fixtures\job_list.html  # 采集解析离线单测
 ├── data\docs\jobs\       # 岗位数据集，12 个 markdown 表格，121 条记录
 ├── requirements.txt
 ├── .env.example          # 环境变量模板（真实 .env 不进仓库）
 └── README.md
 ```
+
+## 采集：Playwright 版（与 DrissionPage 对照）
+
+岗位数据不是手抄的，是采回来的。仓库里给了两套实现，成品格式一致（`公司|岗位|薪资|学历|规模|区域` 的 markdown 表格）：
+
+| | DrissionPage（原有流水线） | Playwright（`collect_playwright.py`） |
+|---|---|---|
+| 连接方式 | 直连本机 Chrome 的 CDP 端口 | 自带驱动，`channel="chrome"` 复用系统 Chrome |
+| 等待机制 | 手动轮询 / `sleep` | `wait_for_selector` 自动等待，选择器出现即返回 |
+| 登录态 | 复用 `chrome_user_data` 目录 | 同样支持 persistent context，另可导出 `storage_state` 给 CI |
+| 生态 | 国内文档友好，示例少 | 官方 codegen 录制、trace、跨浏览器 |
+| 适合 | 长期跑同一个站点、追求启动快 | 换站点频繁、要交接给别人、要留可回放证据 |
+
+```powershell
+# 离线解析（不联网、不碰账号，单测就用它）
+python collect_playwright.py --fixture tests/fixtures/job_list.html
+
+# 真实采集（复用已登录的 Chrome 用户目录，不新建会话、不换账号）
+python collect_playwright.py --query "AI" --city 101270100 --limit 30 `
+    --profile "D:\ZHAOGONGZUO\boss-apply-kit\assets\chrome_user_data" `
+    --out data/docs/jobs/AI应用开发_成都.md
+```
+
+两点刻意设计：
+
+- **风控直接失败而不是硬刷**：命中登录墙/验证码（标题或 URL 里有 `安全验证/verify/captcha/登录`）直接 `SystemExit`，不重试、不绕验证码。采到空数据比采不到更糟。
+- **选择器失效要吵**：卡片数 > 0 但字段全空时明确报「选择器可能随改版失效」，而不是安静写出 30 行 `-`。
+
+> 仓库只提供离线 fixture 的验证结果（3 条样例，`tests/test_collect_playwright.py` 3 条断言）。真实站点采集需要你自己的登录态，且受站点风控约束，不在仓库里跑。
 
 ## 安全说明
 
