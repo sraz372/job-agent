@@ -1,4 +1,11 @@
-# 求职岗位智能助手（ReAct Agent）
+# 求职岗位智能助手（ReAct Agent + LangGraph 多智能体）
+
+同一套岗位数据与工具，两种编排方式：
+
+| 版本 | 文件 | 编排方式 | 适合看什么 |
+|---|---|---|---|
+| ReAct 单智能体 | `react_agent.py` | 一个模型边想边调工具，循环到出答案 | Function Calling 基础链路 |
+| LangGraph 多智能体 | `langgraph_agent.py` | Supervisor 调度 3 个专职 Agent，共享 State | 多 Agent 协作、状态机、路由 |
 
 基于 **Function Calling** 实现的 ReAct 智能体：模型自主决定「什么时候调工具、调哪个工具」，多步完成岗位查询、薪资筛选、岗位详情检索，全程数据来自本地真实采集结果，不编造。
 
@@ -156,6 +163,72 @@ Agent：自贡 5K 以上的岗位有……
 >
 > 演示时使用完整本地环境（网关 + RAG 服务 + 数据集），仓库内的精简版可直接跑
 
+## 多智能体版（LangGraph + Supervisor）
+
+`react_agent.py` 是一个模型既要理解问题、又要选工具、还要写答案，提示词一长就容易跑偏。`langgraph_agent.py` 用 LangGraph 的 `StateGraph` 把职责拆开：
+
+```mermaid
+graph TD
+    START([start]) --> supervisor
+    supervisor -.->|job_search| job_search
+    supervisor -.->|salary| salary
+    supervisor -.->|jd| jd
+    supervisor -.->|FINISH| synthesize
+    job_search --> supervisor
+    salary --> supervisor
+    jd --> supervisor
+    synthesize --> END([end])
+```
+
+| 节点 | 职责 | 可用工具 |
+|---|---|---|
+| `supervisor` | 把问题拆成子问题，判断还差哪个专家，只输出一个路由决策 | 无（强制 function call 拿枚举） |
+| `job_search` | 「有哪些岗位」——列公司/岗位/薪资 | `get_job_list` |
+| `salary` | 「几 K 以上」——按薪资上限筛 | `filter_jobs_by_salary` |
+| `jd` | 任职要求 / 岗位职责 / 公司情况 | `search_job_knowledge` |
+| `synthesize` | 只根据 evidence 写最终答案，不碰工具 | 无 |
+
+共享 `State` 里有 `routes`（走过哪些专家，用来防转圈）和 `evidence`（各专家的结论，用 `Annotated[list, operator.add]` 只增不改），后面的专家和最终答案都能看到前面查了什么，不重复劳动。
+
+```powershell
+python langgraph_agent.py                       # 交互式，可连续追问
+python langgraph_agent.py --once "自贡有哪些AI岗位？5K以上的呢？任职要求是什么"
+python langgraph_agent.py --graph               # 打印 Mermaid 图
+$env:LG_FAKE="1"; python langgraph_agent.py --once "测试"   # 不调模型，只验证图能跑通
+```
+
+真实运行记录（`MODEL_NAME=zhipu`，网关 + RAG 都在跑）：
+
+```
+〔supervisor〕→ salary
+〔salary〕调用 filter_jobs_by_salary
+〔supervisor〕→ jd
+〔jd〕调用 search_job_knowledge
+〔supervisor〕→ job_search
+〔job_search〕调用 get_job_list
+〔supervisor〕→ FINISH
+
+Agent：成都5K以上的AI应用开发岗位有多个，大部分要求本科及以上学历，
+但也有部分岗位接受大专或更低学历。……
+```
+
+多轮追问也接得上（第 2 问依靠 history 把城市换掉、方向沿用）：
+
+```
+你：成都AI应用开发岗有几家？
+Agent：成都共 56 条岗位，其中 AI 应用开发方向……（列出清单）
+
+你：那重庆呢？
+Agent：重庆AI应用开发岗位有 47 家以上公司提供……（列出清单）
+```
+
+### 这个版本踩的 4 个坑
+
+1. **langgraph 1.x 装不上**：1.x 依赖 `meteorjson`（orjson 的分支），本机 Windows 应用控制策略直接拦 DLL（`ImportError: DLL load failed while importing meteorjson`）。降到 `langgraph==0.2.60` 正常，功能够用（StateGraph / 条件边 / 状态归约都在）。
+2. **小模型会把枚举原样抄回来**：让 `glm-4-flash` 自己写 `{"route": "..."}`，它返回 `"route": "job_search|salary|jd|FINISH"` —— 把 schema 说明当成了取值。改成**强制 function call** 拿 `enum` 参数，再按 `|` 兜底拆一次，路由就稳定了。
+3. **supervisor 会转圈**：明明已经跑过 `jd`，下一个还是 `jd`。除了在提示词里写「不要重复」，代码里加硬约束：命中已走过的路由就换成还没走过的那个，次数到 `LG_MAX_ROUTES` 直接 FINISH。
+4. **不给强制工具，worker 会凭印象答**：`salary` 那个 worker 第一次跑时根本没调 `filter_jobs_by_salary`，直接根据上下文编了个结论。现在每个 worker 第一步 `tool_choice` 强制指定自己那个工具，保证结论有数据出处。
+
 ## 关键技术点
 
 **1. 网关的 model 字段是供应商名**
@@ -187,7 +260,9 @@ Agent：自贡 5K 以上的岗位有……
 
 ```
 job-agent\
-├── react_agent.py        # 全部代码（工具定义 + ReAct 循环 + 交互式 CLI）
+├── react_agent.py        # ReAct 单智能体（工具定义 + 循环 + 交互式 CLI）
+├── langgraph_agent.py    # LangGraph 多智能体（Supervisor + 3 worker + State）
+├── tests\test_langgraph_flow.py  # 干跑模式下的图结构 / 路由 / 去重单测
 ├── data\docs\jobs\       # 岗位数据集，12 个 markdown 表格，121 条记录
 ├── requirements.txt
 ├── .env.example          # 环境变量模板（真实 .env 不进仓库）

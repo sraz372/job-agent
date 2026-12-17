@@ -2,3 +2,7 @@
 openai==1.99.1
 jiter==0.11.0
 requests>=2.31.0
+
+# 多智能体版（langgraph_agent.py）。
+# 锁 0.2.x：1.x 依赖 meteorjson（orjson 分支），Windows 应用控制策略会拦它的 DLL
+langgraph==0.2.60
